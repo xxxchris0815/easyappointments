@@ -172,6 +172,10 @@ class Email_messages
     ): void {
         [$appointment, $timezone] = $this->localize_appointment_for_email($appointment, $provider, $timezone);
 
+        // Keep cancellation reasons internal (DB notes / staff UI); never show them in mail.
+        unset($reason);
+        $appointment['notes'] = $this->strip_cancellation_reason_from_notes((string) ($appointment['notes'] ?? ''));
+
         $html = $this->CI->load->view(
             'emails/appointment_deleted_email',
             [
@@ -181,7 +185,7 @@ class Email_messages
                 'customer' => $customer,
                 'settings' => $settings,
                 'timezone' => $timezone,
-                'reason' => $reason,
+                'reason' => '',
             ],
             true,
         );
@@ -191,6 +195,21 @@ class Email_messages
         $php_mailer = $this->get_php_mailer($recipient_email, $subject, $html);
 
         $php_mailer->send();
+    }
+
+    /**
+     * Remove appended "Cancellation reason: …" lines from appointment notes for outbound mail.
+     */
+    private function strip_cancellation_reason_from_notes(string $notes): string
+    {
+        $lines = preg_split("/\r\n|\n|\r/", $notes) ?: [];
+        $filtered = array_values(
+            array_filter($lines, static function (string $line): bool {
+                return !preg_match('/^\s*Cancellation reason:\s*/i', $line);
+            }),
+        );
+
+        return trim(implode("\n", $filtered));
     }
 
     /**

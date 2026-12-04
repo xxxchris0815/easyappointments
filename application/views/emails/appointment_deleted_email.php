@@ -8,7 +8,6 @@
  * @var array $customer
  * @var array $settings
  * @var array $timezone
- * @var string $reason
  */
 
 $customer_first_name = trim((string) ($customer['first_name'] ?? ''));
@@ -600,18 +599,6 @@ $customer_address = trim((string) ($customer['address'] ?? ''));
                                                 <?php endif; ?>
                                             <?php endfor; ?>
                                         </table>
-
-                                        <br>
-
-                                        <h2 style="text-align: center;">
-                                            <?= lang('reason') ?>
-                                        </h2>
-
-                                        <p style="text-align: center;">
-                                            <?= e($reason) ?>
-                                        </p>
-
-
                                     </td>
                                 </tr>
                             </table>
