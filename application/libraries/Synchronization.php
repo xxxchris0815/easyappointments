@@ -34,6 +34,7 @@ class Synchronization
 
         $this->CI->load->model('providers_model');
         $this->CI->load->model('appointments_model');
+        $this->CI->load->model('unavailabilities_model');
 
         $this->CI->load->library('google_sync');
         $this->CI->load->library('caldav_sync');
@@ -49,23 +50,17 @@ class Synchronization
      * @param array $settings Required settings for the notification content.
      */
     public function sync_appointment_saved(
-        array $appointment,
+        array &$appointment,
         array $service,
         array $provider,
         array $customer,
         array $settings,
     ): void {
-        try {
-            // Google
+        // Every integration gets its own try/catch, so that a failing one does not stop the rest from syncing.
 
-            if ($provider['settings']['google_sync']) {
-                if (empty($provider['settings']['google_token'])) {
-                    throw new RuntimeException('No google token available for the provider: ' . $provider['id']);
-                }
-
-                $google_token = json_decode($provider['settings']['google_token'], true);
-
-                $this->CI->google_sync->refresh_token($google_token['refresh_token']);
+        if ($provider['settings']['google_sync']) {
+            try {
+                $this->refresh_google_token($provider);
 
                 if (empty($appointment['id_google_calendar'])) {
                     $google_event = $this->CI->google_sync->add_appointment(
@@ -118,11 +113,13 @@ class Synchronization
                         $this->CI->appointments_model->save($appointment);
                     }
                 }
+            } catch (Throwable $e) {
+                $this->log_sync_failure('appointment', $appointment['id'] ?? null, 'Google', $e);
             }
+        }
 
-            // CalDAV
-
-            if ($provider['settings']['caldav_sync']) {
+        if ($provider['settings']['caldav_sync']) {
+            try {
                 $appointment['id_caldav_calendar'] = $this->CI->caldav_sync->save_appointment(
                     $appointment,
                     $service,
@@ -131,17 +128,9 @@ class Synchronization
                 );
 
                 $this->CI->appointments_model->save($appointment);
+            } catch (Throwable $e) {
+                $this->log_sync_failure('appointment', $appointment['id'] ?? null, 'CalDAV', $e);
             }
-        } catch (Throwable $e) {
-            log_message(
-                'error',
-                'Synchronization - Could not sync confirmation details of appointment (' .
-                    ($appointment['id'] ?? '-') .
-                    ') : ' .
-                    $e->getMessage(),
-            );
-
-            log_message('error', $e->getTraceAsString());
         }
     }
 
@@ -153,35 +142,22 @@ class Synchronization
      */
     public function sync_appointment_deleted(array $appointment, array $provider): void
     {
-        try {
-            // Google
-
-            if ($provider['settings']['google_sync'] && !empty($appointment['id_google_calendar'])) {
-                if (empty($provider['settings']['google_token'])) {
-                    throw new RuntimeException('No google token available for the provider: ' . $provider['id']);
-                }
-
-                $google_token = json_decode($provider['settings']['google_token'], true);
-
-                $this->CI->google_sync->refresh_token($google_token['refresh_token']);
+        if ($provider['settings']['google_sync'] && !empty($appointment['id_google_calendar'])) {
+            try {
+                $this->refresh_google_token($provider);
 
                 $this->CI->google_sync->delete_appointment($provider, $appointment['id_google_calendar']);
+            } catch (Throwable $e) {
+                $this->log_sync_failure('deleted appointment', $appointment['id'] ?? null, 'Google', $e);
             }
+        }
 
-            // CalDAV
-
-            if ($provider['settings']['caldav_sync'] && !empty($appointment['id_caldav_calendar'])) {
+        if ($provider['settings']['caldav_sync'] && !empty($appointment['id_caldav_calendar'])) {
+            try {
                 $this->CI->caldav_sync->delete_event($provider, $appointment['id_caldav_calendar']);
+            } catch (Throwable $e) {
+                $this->log_sync_failure('deleted appointment', $appointment['id'] ?? null, 'CalDAV', $e);
             }
-        } catch (Throwable $e) {
-            log_message(
-                'error',
-                'Synchronization - Could not sync cancellation details of appointment (' .
-                    ($appointment['id'] ?? '-') .
-                    ') : ' .
-                    $e->getMessage(),
-            );
-            log_message('error', $e->getTraceAsString());
         }
     }
 
@@ -193,31 +169,22 @@ class Synchronization
      */
     public function sync_unavailability_saved(array $unavailability, array $provider): void
     {
-        try {
-            // Google: do not push Unavailabilities.
-            // Google→EA imports are Unavailabilities with id_google_calendar; pushing them
-            // back would create duplicate Google events and sync loops.
-            // Only Easy!Appointments bookings are written to Google Calendar.
+        // Google: do not push Unavailabilities.
+        // Google→EA imports are Unavailabilities with id_google_calendar; pushing them
+        // back would create duplicate Google events and sync loops.
+        // Only Easy!Appointments bookings are written to Google Calendar.
 
-            // CalDAV
-
-            if ($provider['settings']['caldav_sync']) {
+        if ($provider['settings']['caldav_sync']) {
+            try {
                 $unavailability['id_caldav_calendar'] = $this->CI->caldav_sync->save_unavailability(
                     $unavailability,
                     $provider,
                 );
 
                 $this->CI->unavailabilities_model->save($unavailability);
+            } catch (Throwable $e) {
+                $this->log_sync_failure('unavailability', $unavailability['id'] ?? null, 'CalDAV', $e);
             }
-        } catch (Throwable $e) {
-            log_message(
-                'error',
-                'Synchronization - Could not sync cancellation details of unavailability (' .
-                    ($unavailability['id'] ?? '-') .
-                    ') : ' .
-                    $e->getMessage(),
-            );
-            log_message('error', $e->getTraceAsString());
         }
     }
 
@@ -229,25 +196,16 @@ class Synchronization
      */
     public function sync_unavailability_deleted(array $unavailability, array $provider): void
     {
-        try {
-            // Google: do not delete remote events for Unavailabilities.
-            // Imported Google busy blocks must remain in Google when the local
-            // Unavailability is removed or cleaned up by sync.
+        // Google: do not delete remote events for Unavailabilities.
+        // Imported Google busy blocks must remain in Google when the local
+        // Unavailability is removed or cleaned up by sync.
 
-            // CalDAV
-
-            if ($provider['settings']['caldav_sync'] && !empty($unavailability['id_caldav_calendar'])) {
+        if ($provider['settings']['caldav_sync'] && !empty($unavailability['id_caldav_calendar'])) {
+            try {
                 $this->CI->caldav_sync->delete_event($provider, $unavailability['id_caldav_calendar']);
+            } catch (Throwable $e) {
+                $this->log_sync_failure('deleted unavailability', $unavailability['id'] ?? null, 'CalDAV', $e);
             }
-        } catch (Throwable $e) {
-            log_message(
-                'error',
-                'Synchronization - Could not sync cancellation details of unavailability (' .
-                    ($unavailability['id'] ?? '-') .
-                    ') : ' .
-                    $e->getMessage(),
-            );
-            log_message('error', $e->getTraceAsString());
         }
     }
 
@@ -289,12 +247,11 @@ class Synchronization
                 $old_provider = $this->CI->providers_model->find($old_provider_id);
                 $this->sync_appointment_deleted($remote_appointment, $old_provider);
             } catch (Throwable $e) {
-                log_message(
-                    'error',
-                    'Synchronization - Could not remove appointment from previous provider (' .
-                        $old_provider_id .
-                        ') after reassignment: ' .
-                        $e->getMessage(),
+                $this->log_sync_failure(
+                    'provider-move appointment',
+                    $appointment['id'] ?? null,
+                    'previous provider ' . $old_provider_id,
+                    $e,
                 );
             }
         }
@@ -356,5 +313,46 @@ class Synchronization
 
         return (int) ($previous_appointment['id_users_provider'] ?? 0) !==
             (int) ($appointment['id_users_provider'] ?? 0);
+    }
+
+    /**
+     * Refresh the access token of the provider's Google Calendar account.
+     *
+     * @param array $provider Provider record.
+     */
+    private function refresh_google_token(array $provider): void
+    {
+        $google_token = json_decode((string) ($provider['settings']['google_token'] ?? ''), true);
+
+        if (empty($google_token['refresh_token'])) {
+            throw new RuntimeException('No google token available for the provider: ' . $provider['id']);
+        }
+
+        $this->CI->google_sync->refresh_token($google_token['refresh_token']);
+    }
+
+    /**
+     * Log a synchronization failure of a single record and integration.
+     *
+     * @param string $record_type Record type, used in the log message.
+     * @param int|string|null $record_id Record ID, used in the log message.
+     * @param string $integration Integration name, used in the log message.
+     * @param Throwable $e Exception that caused the failure.
+     */
+    private function log_sync_failure(string $record_type, $record_id, string $integration, Throwable $e): void
+    {
+        log_message(
+            'error',
+            'Synchronization - Could not sync ' .
+                $record_type .
+                ' (' .
+                ($record_id ?: '-') .
+                ') with ' .
+                $integration .
+                ': ' .
+                $e->getMessage(),
+        );
+
+        log_message('error', $e->getTraceAsString());
     }
 }
