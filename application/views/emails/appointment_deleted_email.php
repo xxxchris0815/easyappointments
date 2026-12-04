@@ -581,7 +581,7 @@ $customer_address = trim((string) ($customer['address'] ?? ''));
                                                 </tr>
                                             <?php endif; ?>
 
-                                            <?php for ($i = 1; $i <= 5; $i++): ?>
+                                            <?php for ($i = 1; $i <= custom_fields_count(); $i++): ?>
                                                 <?php if (
                                                     setting('display_custom_field_' . $i) &&
                                                     !empty($customer['custom_field_' . $i])
@@ -601,17 +601,17 @@ $customer_address = trim((string) ($customer['address'] ?? ''));
                                             <?php endfor; ?>
                                         </table>
 
-                                        <br>
+                                        <?php if (trim((string) ($reason ?? '')) !== ''): ?>
+                                            <br>
 
-                                        <h2 style="text-align: center;">
-                                            <?= lang('reason') ?>
-                                        </h2>
+                                            <h2 style="text-align: center;">
+                                                <?= lang('reason') ?>
+                                            </h2>
 
-                                        <p style="text-align: center;">
-                                            <?= e($reason) ?>
-                                        </p>
-
-
+                                            <p style="text-align: center;">
+                                                <?= e($reason) ?>
+                                            </p>
+                                        <?php endif; ?>
                                     </td>
                                 </tr>
                             </table>
