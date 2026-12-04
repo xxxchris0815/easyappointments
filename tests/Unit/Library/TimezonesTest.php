@@ -50,7 +50,17 @@ class TimezonesTest extends TestCase
     {
         $timezones = $this->timezones();
 
-        $this->assertSame('Calcutta (+05:30)', $timezones->get_timezone_name('Asia/Calcutta'));
+        // Asia/Calcutta was removed from some tzdata builds; pick a BC alias that
+        // is still present on current PHP/tzdata while remaining outside the modern list.
+        $modern = DateTimeZone::listIdentifiers(DateTimeZone::ALL);
+        $bcOnly = array_values(array_diff(DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC), $modern));
+        $this->assertNotEmpty($bcOnly, 'Expected at least one backwards-compatible timezone alias');
+
+        $identifier = $bcOnly[0];
+        $label = $timezones->get_timezone_name($identifier);
+        $this->assertNotNull($label);
+        $this->assertStringNotContainsString('_', $label);
+        $this->assertMatchesRegularExpression('/\([+-]\d{2}:\d{2}\)$/', $label);
         $this->assertNull($timezones->get_timezone_name('Not/AZone'));
     }
 }
