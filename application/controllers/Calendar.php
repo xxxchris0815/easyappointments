@@ -335,6 +335,12 @@ class Calendar extends EA_Controller
 
             $force_save = filter_var(request('force_save', false), FILTER_VALIDATE_BOOLEAN);
 
+            // IDOR: verify access to the existing appointment without blocking peer-provider booking.
+            if (!empty($appointment_data['id'])) {
+                authorize_event_write($appointment_data['id'], null);
+            }
+
+            // Peer-aware provider permission (any-provider / free-busy capacity mode).
             $this->check_event_permissions(
                 (int) $appointment_data['id_users_provider'],
                 isset($appointment_data['id_services']) ? (int) $appointment_data['id_services'] : null,
@@ -353,8 +359,8 @@ class Calendar extends EA_Controller
                 $customer = $customer_data;
 
                 $required_permissions = !empty($customer['id'])
-                    ? can('add', PRIV_CUSTOMERS)
-                    : can('edit', PRIV_CUSTOMERS);
+                    ? can('edit', PRIV_CUSTOMERS)
+                    : can('add', PRIV_CUSTOMERS);
 
                 if (!$required_permissions) {
                     throw new RuntimeException('You do not have the required permissions for this task.');
@@ -369,6 +375,15 @@ class Calendar extends EA_Controller
                     $customer['id'] = $this->customers_model->find_record_id($customer);
                 }
 
+                if (
+                    !empty($customer['id']) &&
+                    !$this->permissions->has_customer_access((int) session('user_id'), (int) $customer['id'])
+                ) {
+                    abort(403, 'Forbidden');
+                }
+
+                $is_new_customer = empty($customer['id']);
+
                 $customer['id'] = $this->customers_model->save($customer);
             }
 
@@ -379,8 +394,8 @@ class Calendar extends EA_Controller
                 $appointment = $appointment_data;
 
                 $required_permissions = !empty($appointment['id'])
-                    ? can('add', PRIV_APPOINTMENTS)
-                    : can('edit', PRIV_APPOINTMENTS);
+                    ? can('edit', PRIV_APPOINTMENTS)
+                    : can('add', PRIV_APPOINTMENTS);
 
                 if (!$required_permissions) {
                     throw new RuntimeException('You do not have the required permissions for this task.');
@@ -390,6 +405,21 @@ class Calendar extends EA_Controller
 
                 if (!isset($appointment['id_users_customer'])) {
                     $appointment['id_users_customer'] = $customer['id'] ?? $customer_data['id'];
+                }
+
+                // A customer that was just created has no appointments yet, any other one must be accessible.
+                $is_created_customer =
+                    !empty($is_new_customer) && (int) $appointment['id_users_customer'] === (int) $customer['id'];
+
+                if (
+                    !$is_created_customer &&
+                    !empty($appointment['id_users_customer']) &&
+                    !$this->permissions->has_customer_access(
+                        (int) session('user_id'),
+                        (int) $appointment['id_users_customer'],
+                    )
+                ) {
+                    abort(403, 'Forbidden');
                 }
 
                 // Check if the provider has a conflicting appointment at the selected time
@@ -908,9 +938,38 @@ class Calendar extends EA_Controller
 
             $provider_id = (int) $unavailability['id_users_provider'];
 
+            // IDOR on existing unavailability; peer-aware check for the target provider.
+            if (!empty($unavailability['id'])) {
+                authorize_event_write($unavailability['id'], null);
+            }
+
             $this->check_event_permissions($provider_id);
 
+            $this->unavailabilities_model->only($unavailability, $this->allowed_unavailability_fields);
+
             $provider = $this->providers_model->find($provider_id);
+
+            // Blocking out time that already contains a customer appointment needs a confirmation.
+            $force_save = filter_var(request('force_save'), FILTER_VALIDATE_BOOLEAN);
+
+            $has_conflict = $this->appointments_model->has_provider_conflict(
+                $provider_id,
+                $unavailability['start_datetime'],
+                $unavailability['end_datetime'],
+                !empty($unavailability['id']) ? (int) $unavailability['id'] : null,
+                0,
+                true,
+            );
+
+            if ($has_conflict && !$force_save) {
+                json_response([
+                    'success' => false,
+                    'conflict' => true,
+                    'message' => lang('provider_has_conflicting_appointment'),
+                ]);
+
+                return;
+            }
 
             $unavailability_id = $this->unavailabilities_model->save($unavailability);
 

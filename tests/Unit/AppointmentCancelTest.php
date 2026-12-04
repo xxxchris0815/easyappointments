@@ -20,19 +20,16 @@ final class AppointmentCancelTest extends TestCase
             return;
         }
 
-        if (!defined('BASEPATH')) {
-            define('BASEPATH', true);
-        }
-
         if (!defined('APPOINTMENT_STATUS_CANCELLED')) {
             define('APPOINTMENT_STATUS_CANCELLED', 'Cancelled');
         }
 
-        if (!class_exists('EA_Model', false)) {
-            eval('class EA_Model { public $db; }');
-        }
-
-        require_once dirname(__DIR__, 2) . '/application/models/Appointments_model.php';
+        // Load the real hierarchy (CI_Model → EA_Model → Appointments_model).
+        // A stub EA_Model via eval() collides with upstream Model tests that
+        // require_once the real application/core/EA_Model.php later.
+        require_once BASEPATH . 'core/Model.php';
+        require_once APPPATH . 'core/EA_Model.php';
+        require_once APPPATH . 'models/Appointments_model.php';
         self::$loaded = true;
     }
 

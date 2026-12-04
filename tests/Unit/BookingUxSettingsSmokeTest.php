@@ -394,13 +394,14 @@ final class BookingUxSettingsSmokeTest extends TestCase
         $this->assertStringContainsString('new_buffer_after', $appointmentsModel);
         $this->assertStringContainsString('appointment_end_sql_expression', $appointmentsModel);
         $this->assertStringContainsString("dbprefix('appointments')", $appointmentsModel);
-        // Raw WHERE fragments must not hard-code unprefixed appointments.end_datetime.
-        $this->assertStringNotContainsString(
-            "'appointments.end_datetime'",
-            $appointmentsModel,
-        );
+        // Raw WHERE/DATE_ADD fragments must use dbprefix; query-builder
+        // like/or_like('appointments.end_datetime', ...) is fine.
         $this->assertStringNotContainsString(
             'DATE_ADD(appointments.end_datetime',
+            $appointmentsModel,
+        );
+        $this->assertStringContainsString(
+            "dbprefix('appointments') . '.end_datetime'",
             $appointmentsModel,
         );
         $providerSlot = file_get_contents($this->root . '/assets/js/utils/provider_slot.js');
