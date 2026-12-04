@@ -69,11 +69,13 @@ class Customers_model extends EA_Model
      */
     public function save(array $customer): int
     {
-        $this->validate($customer);
-
-        if ($this->exists($customer) && empty($customer['id'])) {
+        // Resolve the record ID before validating, otherwise the email uniqueness check will reject
+        // returning customers whose ID was not provided by the caller (e.g. the booking page).
+        if (empty($customer['id']) && $this->exists($customer)) {
             $customer['id'] = $this->find_record_id($customer);
         }
+
+        $this->validate($customer);
 
         if (empty($customer['id'])) {
             return $this->insert($customer);
@@ -91,9 +93,17 @@ class Customers_model extends EA_Model
      */
     public function validate(array $customer): void
     {
-        // If a customer ID is provided then check whether the record really exists in the database.
+        // If a customer ID is provided then check whether the record really exists in the database and
+        // that it is bound to the customer role. This prevents an attacker-supplied 'id' from targeting
+        // non-customer accounts (e.g. an administrator) via the update() path.
         if (!empty($customer['id'])) {
-            $count = $this->db->get_where('users', ['id' => $customer['id']])->num_rows();
+            $count = $this->db
+                ->from('users')
+                ->join('roles', 'roles.id = users.id_roles', 'inner')
+                ->where('users.id', $customer['id'])
+                ->where('roles.slug', DB_SLUG_CUSTOMER)
+                ->get()
+                ->num_rows();
 
             if (!$count) {
                 throw new InvalidArgumentException(
@@ -294,7 +304,11 @@ class Customers_model extends EA_Model
     {
         $customer['update_datetime'] = date('Y-m-d H:i:s');
 
-        if (!$this->db->update('users', $customer, ['id' => $customer['id']])) {
+        // Security: constrain the update to the customer role so a stray 'id' cannot overwrite a
+        // non-customer row (defense in depth alongside validate()).
+        $where = ['id' => $customer['id'], 'id_roles' => $this->get_customer_role_id()];
+
+        if (!$this->db->update('users', $customer, $where)) {
             throw new RuntimeException('Could not update customer.');
         }
 
@@ -310,6 +324,16 @@ class Customers_model extends EA_Model
      */
     public function delete(int $customer_id): void
     {
+        $customer = $this->db
+            ->get_where('users', ['id' => $customer_id, 'id_roles' => $this->get_customer_role_id()])
+            ->row_array();
+
+        if (!$customer) {
+            throw new InvalidArgumentException(
+                'The provided customer ID was not found in the database: ' . $customer_id,
+            );
+        }
+
         // Anonymize consent records before deleting customer (GDPR compliance)
         $this->db->where('id_users', $customer_id);
         $this->db->update('consents', [
@@ -320,8 +344,6 @@ class Customers_model extends EA_Model
         ]);
 
         // Also anonymize any consents that match the customer's email
-        $customer = $this->db->get_where('users', ['id' => $customer_id])->row_array();
-
         if (!empty($customer['email'])) {
             $this->db->where('email', $customer['email']);
             $this->db->where('id_users IS NULL', null, false);
@@ -332,7 +354,7 @@ class Customers_model extends EA_Model
             ]);
         }
 
-        $this->db->delete('users', ['id' => $customer_id]);
+        $this->db->delete('users', ['id' => $customer_id, 'id_roles' => $this->get_customer_role_id()]);
     }
 
     /**
@@ -344,7 +366,9 @@ class Customers_model extends EA_Model
      */
     public function find(int $customer_id): array
     {
-        $customer = $this->db->get_where('users', ['id' => $customer_id])->row_array();
+        $customer = $this->db
+            ->get_where('users', ['id' => $customer_id, 'id_roles' => $this->get_customer_role_id()])
+            ->row_array();
 
         if (!$customer) {
             throw new InvalidArgumentException(
@@ -378,7 +402,7 @@ class Customers_model extends EA_Model
         }
 
         // Check whether the customer exists.
-        $query = $this->db->get_where('users', ['id' => $customer_id]);
+        $query = $this->db->get_where('users', ['id' => $customer_id, 'id_roles' => $this->get_customer_role_id()]);
 
         if (!$query->num_rows()) {
             throw new InvalidArgumentException(
