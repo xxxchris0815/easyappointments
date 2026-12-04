@@ -371,6 +371,7 @@ class Notifications
                         $customer['email'],
                         $cancellation_reason,
                         $customer['timezone'],
+                        true, // hide cancellation reason from customer mail
                     );
                     $this->audit_notification([
                         'event' => 'appointment_deleted',
