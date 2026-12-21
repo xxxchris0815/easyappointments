@@ -205,6 +205,7 @@ final class BookingUxSettingsSmokeTest extends TestCase
         $this->assertStringContainsString("\$lang['booking_success_redirect_url']", $de);
         $this->assertStringContainsString("\$lang['provider_outside_working_plan']", $de);
         $this->assertStringContainsString("\$lang['calendar_provider_select_editable']", $de);
+        $this->assertStringContainsString("\$lang['calendar_providers_can_book_for_peers']", $de);
         $this->assertStringContainsString("\$lang['provider_service_calendar_free_busy']", $de);
         $this->assertStringContainsString("\$lang['calendar_slot_not_bookable']", $de);
         $this->assertStringContainsString("\$lang['time_blocked']", $de);

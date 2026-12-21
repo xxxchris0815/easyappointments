@@ -107,8 +107,8 @@ class Appointments extends EA_Controller
             $user_id = session('user_id');
             $role_slug = session('role_slug');
 
-            // If the current user is a provider he must only see his own appointments.
-            if ($role_slug === DB_SLUG_PROVIDER) {
+            // Providers see only their own appointments unless peer booking is enabled.
+            if ($role_slug === DB_SLUG_PROVIDER && !providers_can_book_for_peers()) {
                 foreach ($appointments as $index => $appointment) {
                     if ((int) $appointment['id_users_provider'] !== (int) $user_id) {
                         unset($appointments[$index]);
@@ -175,7 +175,7 @@ class Appointments extends EA_Controller
             $user_id = (int) session('user_id');
             $role_slug = session('role_slug');
 
-            if ($role_slug === DB_SLUG_PROVIDER) {
+            if ($role_slug === DB_SLUG_PROVIDER && !providers_can_book_for_peers()) {
                 $appointment['id_users_provider'] = $user_id;
             }
 
@@ -262,7 +262,7 @@ class Appointments extends EA_Controller
                 $this->check_appointment_access((int) $appointment['id']);
             }
 
-            if ($role_slug === DB_SLUG_PROVIDER) {
+            if ($role_slug === DB_SLUG_PROVIDER && !providers_can_book_for_peers()) {
                 $appointment['id_users_provider'] = $user_id;
             }
 
@@ -350,7 +350,7 @@ class Appointments extends EA_Controller
             abort(403, 'Forbidden');
         }
 
-        if ($role_slug === DB_SLUG_PROVIDER && $user_id !== $provider_id) {
+        if ($role_slug === DB_SLUG_PROVIDER && $user_id !== $provider_id && !providers_can_book_for_peers()) {
             abort(403, 'Forbidden');
         }
     }

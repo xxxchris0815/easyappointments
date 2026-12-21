@@ -33,9 +33,12 @@ App.Utils.ProviderSlot = (function () {
 
         const pool = useServiceFreeBusy ? vars('service_free_busy_providers') : vars('available_providers') || [];
 
+        const providersCanBookForPeers = Boolean(Number(vars('calendar_providers_can_book_for_peers')));
+
         return pool.filter((provider) => {
             if (
                 !useServiceFreeBusy &&
+                !providersCanBookForPeers &&
                 vars('role_slug') === App.Layouts.Backend.DB_SLUG_PROVIDER &&
                 Number(provider.id) !== Number(vars('user_id'))
             ) {
