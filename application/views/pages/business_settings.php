@@ -181,6 +181,20 @@
                         <div class="mb-4">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox"
+                                       id="calendar-providers-can-book-for-peers"
+                                       data-field="calendar_providers_can_book_for_peers">
+                                <label class="form-check-label" for="calendar-providers-can-book-for-peers">
+                                    <?= lang('calendar_providers_can_book_for_peers') ?>
+                                </label>
+                            </div>
+                            <div class="form-text text-muted">
+                                <small><?= lang('calendar_providers_can_book_for_peers_hint') ?></small>
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
                                        id="provider-service-calendar-free-busy"
                                        data-field="provider_service_calendar_free_busy">
                                 <label class="form-check-label" for="provider-service-calendar-free-busy">

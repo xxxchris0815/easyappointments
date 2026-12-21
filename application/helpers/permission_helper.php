@@ -70,3 +70,16 @@ if (!function_exists('cannot')) {
         return !can($action, $resource, $user_id);
     }
 }
+
+if (!function_exists('providers_can_book_for_peers')) {
+    /**
+     * Whether providers may schedule appointments for other providers.
+     *
+     * Public booking still uses services_providers (who offers a service).
+     * This flag only expands calendar scheduling scope for logged-in providers.
+     */
+    function providers_can_book_for_peers(): bool
+    {
+        return filter_var(setting('calendar_providers_can_book_for_peers', '0'), FILTER_VALIDATE_BOOLEAN);
+    }
+}

@@ -160,8 +160,10 @@ class Calendar extends EA_Controller
 
         $available_providers = $this->providers_model->get_available_providers();
         $all_available_providers = $available_providers;
+        $providers_can_book_for_peers = providers_can_book_for_peers();
 
-        if ($role_slug === DB_SLUG_PROVIDER) {
+        // Self-only unless Business → providers may schedule for other providers.
+        if ($role_slug === DB_SLUG_PROVIDER && !$providers_can_book_for_peers) {
             $available_providers = array_values(
                 array_filter($available_providers, function ($available_provider) use ($user_id) {
                     return (int) $available_provider['id'] === (int) $user_id;
@@ -280,6 +282,7 @@ class Calendar extends EA_Controller
                 setting('calendar_provider_select_editable', '1'),
                 FILTER_VALIDATE_BOOLEAN,
             ) ? 1 : 0,
+            'calendar_providers_can_book_for_peers' => $providers_can_book_for_peers ? 1 : 0,
             'provider_service_calendar_free_busy' => $provider_service_calendar_free_busy ? 1 : 0,
             'service_free_busy_providers' => $service_free_busy_providers,
         ]);
@@ -663,24 +666,41 @@ class Calendar extends EA_Controller
     }
 
     /**
-     * Allow providers to assign a peer when service free/busy capacity mode is on
-     * and both offer the appointment service (or share any service if none given).
+     * Whether a provider may schedule onto another provider's calendar.
+     *
+     * 1) Business → "providers may schedule for other providers": any peer;
+     *    if a service is given, the peer must offer it (booker need not).
+     * 2) Legacy free/busy capacity mode: both must offer the service (or share one).
      */
     private function can_provider_book_for_peer(int $booker_id, int $provider_id, ?int $service_id = null): bool
     {
+        $peer = $this->providers_model->find($provider_id);
+
+        if (!$peer) {
+            return false;
+        }
+
+        $peer_services = array_map('intval', $peer['services'] ?? []);
+
+        if (providers_can_book_for_peers()) {
+            if ($service_id) {
+                return in_array($service_id, $peer_services, true);
+            }
+
+            return true;
+        }
+
         if (!filter_var(setting('provider_service_calendar_free_busy', '0'), FILTER_VALIDATE_BOOLEAN)) {
             return false;
         }
 
         $booker = $this->providers_model->find($booker_id);
-        $peer = $this->providers_model->find($provider_id);
 
-        if (!$booker || !$peer) {
+        if (!$booker) {
             return false;
         }
 
         $booker_services = array_map('intval', $booker['services'] ?? []);
-        $peer_services = array_map('intval', $peer['services'] ?? []);
 
         if ($service_id) {
             return in_array($service_id, $booker_services, true) && in_array($service_id, $peer_services, true);
@@ -1072,8 +1092,8 @@ class Calendar extends EA_Controller
 
             $role_slug = session('role_slug');
 
-            // If the current user is a provider he must only see his own appointments.
-            if ($role_slug === DB_SLUG_PROVIDER) {
+            // Providers see only their own calendar unless peer booking is enabled.
+            if ($role_slug === DB_SLUG_PROVIDER && !providers_can_book_for_peers()) {
                 foreach ($response['appointments'] as $index => $appointment) {
                     if ((int) $appointment['id_users_provider'] !== (int) $user_id) {
                         unset($response['appointments'][$index]);
@@ -1292,15 +1312,17 @@ class Calendar extends EA_Controller
 
             $role_slug = session('role_slug');
 
-            // If the current user is a provider he must only see his own appointments,
-            // unless Business → provider service free/busy is on and the service filter is active.
+            // Providers see only their own appointments unless peer booking or
+            // service free/busy capacity mode expands the view.
             if ($role_slug === DB_SLUG_PROVIDER) {
                 $provider_service_calendar_free_busy = filter_var(
                     setting('provider_service_calendar_free_busy', '0'),
                     FILTER_VALIDATE_BOOLEAN,
                 );
 
-                if ($filter_type === FILTER_TYPE_SERVICE && $provider_service_calendar_free_busy) {
+                if (providers_can_book_for_peers()) {
+                    // Full peer calendars for scheduling (no anonymization).
+                } elseif ($filter_type === FILTER_TYPE_SERVICE && $provider_service_calendar_free_busy) {
                     // Keep other providers' busy periods (anonymized) for the service free/busy overlay.
                     foreach ($response['appointments'] as &$appointment) {
                         if ((int) $appointment['id_users_provider'] !== (int) $user_id) {

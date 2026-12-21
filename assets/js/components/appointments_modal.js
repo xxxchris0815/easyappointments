@@ -236,10 +236,19 @@ App.Components.AppointmentsModal = (function () {
     }
 
     /**
+     * Whether providers may schedule for colleagues (Business setting).
+     *
+     * @returns {Boolean}
+     */
+    function providersCanBookForPeers() {
+        return Boolean(Number(vars('calendar_providers_can_book_for_peers')));
+    }
+
+    /**
      * Filter free providers for the select according to the current role.
      *
      * - Admin: all free providers
-     * - Provider: only themselves (when available / offered)
+     * - Provider: self only, or all peers when peer booking is enabled
      * - Secretary: none (Automatic only)
      *
      * @param {Array} availableProviders
@@ -254,6 +263,10 @@ App.Components.AppointmentsModal = (function () {
         }
 
         if (role === App.Layouts.Backend.DB_SLUG_PROVIDER) {
+            if (providersCanBookForPeers()) {
+                return providers;
+            }
+
             return providers.filter((provider) => Number(provider.id) === Number(vars('user_id')));
         }
 
@@ -757,6 +770,7 @@ App.Components.AppointmentsModal = (function () {
                 provider.services.forEach((providerServiceId) => {
                     if (
                         vars('role_slug') === App.Layouts.Backend.DB_SLUG_PROVIDER &&
+                        !providersCanBookForPeers() &&
                         Number(provider.id) !== vars('user_id')
                     ) {
                         return; // continue

@@ -22,6 +22,7 @@
             <file>./tests/Unit/AppointmentCancelTest.php</file>
             <file>./tests/Unit/RemindersTest.php</file>
             <file>./tests/Unit/BookingUxSettingsSmokeTest.php</file>
+            <file>./tests/Unit/ProviderPeerBookingSmokeTest.php</file>
             <file>./tests/Unit/AnyProviderAssignmentLogicTest.php</file>
             <file>./tests/Unit/AnyProviderAssignmentLogSmokeTest.php</file>
             <file>./tests/Unit/ProviderReassignmentSyncTest.php</file>
