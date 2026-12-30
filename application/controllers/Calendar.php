@@ -150,9 +150,21 @@ class Calendar extends EA_Controller
             $occurrences = $this->appointments_model->get(['hash' => $appointment_hash]);
 
             if ($appointment_hash !== '' && !empty($occurrences)) {
-                $edit_appointment = $occurrences[0];
+                $candidate = $occurrences[0];
+                $provider_id = (int) $candidate['id_users_provider'];
 
-                $this->appointments_model->load($edit_appointment, ['customer']);
+                // Only expose the appointment if the logged-in user is allowed to see this provider.
+                $owns_appointment =
+                    ($role_slug === DB_SLUG_PROVIDER &&
+                        ($provider_id === (int) $user_id || providers_can_book_for_peers())) ||
+                    ($role_slug === DB_SLUG_SECRETARY &&
+                        $this->secretaries_model->is_provider_supported((int) $user_id, $provider_id)) ||
+                    ($role_slug !== DB_SLUG_PROVIDER && $role_slug !== DB_SLUG_SECRETARY);
+
+                if ($owns_appointment) {
+                    $edit_appointment = $candidate;
+                    $this->appointments_model->load($edit_appointment, ['customer']);
+                }
             }
         }
 
@@ -1141,7 +1153,9 @@ class Calendar extends EA_Controller
             ];
 
             foreach ($response['appointments'] as &$appointment) {
-                $appointment['provider'] = $this->providers_model->find($appointment['id_users_provider']);
+                $appointment['provider'] = filter_sensitive_user_data(
+                    $this->providers_model->find($appointment['id_users_provider']),
+                );
                 $appointment['service'] = $this->services_model->find($appointment['id_services']);
                 $appointment['customer'] = $this->customers_model->find($appointment['id_users_customer']);
             }
@@ -1199,7 +1213,9 @@ class Calendar extends EA_Controller
             }
 
             foreach ($response['unavailabilities'] as &$unavailability) {
-                $unavailability['provider'] = $this->providers_model->find($unavailability['id_users_provider']);
+                $unavailability['provider'] = filter_sensitive_user_data(
+                    $this->providers_model->find($unavailability['id_users_provider']),
+                );
             }
 
             unset($unavailability);
@@ -1324,7 +1340,9 @@ class Calendar extends EA_Controller
             $response['appointments'] = $this->db->get()->result_array();
 
             foreach ($response['appointments'] as &$appointment) {
-                $appointment['provider'] = $this->providers_model->find($appointment['id_users_provider']);
+                $appointment['provider'] = filter_sensitive_user_data(
+                    $this->providers_model->find($appointment['id_users_provider']),
+                );
                 $appointment['service'] = $this->services_model->find($appointment['id_services']);
                 $appointment['customer'] = $this->customers_model->find($appointment['id_users_customer']);
             }
@@ -1451,7 +1469,9 @@ class Calendar extends EA_Controller
             }
 
             foreach ($response['unavailabilities'] as &$unavailability) {
-                $unavailability['provider'] = $this->providers_model->find($unavailability['id_users_provider']);
+                $unavailability['provider'] = filter_sensitive_user_data(
+                    $this->providers_model->find($unavailability['id_users_provider']),
+                );
             }
 
             unset($unavailability);

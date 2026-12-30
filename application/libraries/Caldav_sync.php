@@ -682,6 +682,9 @@ class Caldav_sync
     {
         $allowed_hosts = [];
 
+        // Fork exception: the local Docker Baikal host stays reachable without opening the SSRF guard for other hosts.
+        $allowed_hosts[] = 'baikal';
+
         foreach (preg_split('/[\s,]+/', (string) setting('caldav_allowed_hosts', '')) as $entry) {
             if ($entry === '') {
                 continue;
