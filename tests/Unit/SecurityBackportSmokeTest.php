@@ -42,6 +42,9 @@ final class SecurityBackportSmokeTest extends TestCase
         $this->assertStringContainsString('find_record_id($customer)', $booking);
         $this->assertStringContainsString('$is_customer_saved', $booking);
         $this->assertStringContainsString('booking_confirmation', $booking);
+        $this->assertStringContainsString('$submitted_customer', $booking);
+        $this->assertStringContainsString('$redirect_appointment[\'hash\'] = $confirmation_key', $booking);
+        $this->assertStringContainsString('\'appointment_hash\' => $confirmation_key', $booking);
     }
 
     public function testBookingCaptchaCannotBeSkippedOrReplayed(): void

@@ -68,12 +68,28 @@ class Booking_confirmation extends EA_Controller
         $service = $this->services_model->find((int) $appointment['id_services']);
         $customer = $this->customers_model->find((int) $appointment['id_users_customer']);
 
+        $redirect_appointment = $appointment;
+        $redirect_customer = $customer;
+
+        if ($is_hash_withheld) {
+            // Keep the manage hash and the stored profile off the public thank-you redirect.
+            $redirect_appointment['hash'] = $appointment_hash;
+            $redirect_customer = is_array($confirmation['customer'] ?? null)
+                ? $confirmation['customer']
+                : [
+                    'first_name' => '',
+                    'last_name' => '',
+                    'email' => '',
+                    'phone_number' => '',
+                ];
+        }
+
         $this->load->library('booking_success_redirect');
         $redirect_url = $this->booking_success_redirect->build(
-            $appointment,
+            $redirect_appointment,
             $service,
             $provider,
-            $customer,
+            $redirect_customer,
         );
 
         if ($redirect_url) {

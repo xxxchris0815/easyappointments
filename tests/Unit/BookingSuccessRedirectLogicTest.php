@@ -80,4 +80,82 @@ final class BookingSuccessRedirectLogicTest extends TestCase
             $url,
         );
     }
+
+    public function testUnverifiedBookingRedirectUsesSubmittedCustomerAndPublicKey(): void
+    {
+        if (!function_exists('format_date')) {
+            function format_date(DateTimeInterface|string $value): string
+            {
+                return '18.08.2026';
+            }
+        }
+
+        if (!function_exists('format_time')) {
+            function format_time(DateTimeInterface|string $value): string
+            {
+                return '10:30';
+            }
+        }
+
+        if (!function_exists('format_date_time')) {
+            function format_date_time(DateTimeInterface|string $value): string
+            {
+                return '18.08.2026 10:30';
+            }
+        }
+
+        require_once APPPATH . 'libraries/Booking_success_redirect.php';
+
+        $redirect = new Booking_success_redirect();
+        $template =
+            'https://alexandrawennmacher.com/danke?datum={date}&zeit={time}&name={customer_name}&hash={appointment_hash}';
+
+        $stored_customer = [
+            'first_name' => 'Gespeicherter',
+            'last_name' => 'Kunde',
+            'email' => 'kunde@example.com',
+            'phone_number' => '0123',
+        ];
+        $submitted_customer = [
+            'first_name' => 'Eingegeben',
+            'last_name' => 'Name',
+            'email' => 'kunde@example.com',
+            'phone_number' => '0999',
+        ];
+        $appointment = [
+            'id' => 42,
+            'hash' => 'realmanagehash',
+            'start_datetime' => '2026-08-18 10:30:00',
+            'end_datetime' => '2026-08-18 11:00:00',
+        ];
+        $service = ['name' => 'Beratung'];
+        $provider = ['first_name' => 'Alex', 'last_name' => 'W'];
+
+        $verified_url = $redirect->build($appointment, $service, $provider, $stored_customer, $template);
+
+        $this->assertNotNull($verified_url);
+        $this->assertStringContainsString('hash=realmanagehash', $verified_url);
+        $this->assertStringContainsString('name=Gespeicherter%20Kunde', $verified_url);
+        $this->assertStringContainsString('datum=18.08.2026', $verified_url);
+        $this->assertStringContainsString('zeit=10%3A30', $verified_url);
+
+        $public_appointment = $appointment;
+        $public_appointment['hash'] = 'one-time-confirmation-key';
+
+        $unverified_url = $redirect->build(
+            $public_appointment,
+            $service,
+            $provider,
+            $submitted_customer,
+            $template,
+        );
+
+        $this->assertNotNull($unverified_url);
+        $this->assertStringContainsString('hash=one-time-confirmation-key', $unverified_url);
+        $this->assertStringNotContainsString('realmanagehash', $unverified_url);
+        $this->assertStringContainsString('name=Eingegeben%20Name', $unverified_url);
+        $this->assertStringNotContainsString('Gespeicherter', $unverified_url);
+        $this->assertStringContainsString('datum=18.08.2026', $unverified_url);
+        $this->assertStringContainsString('zeit=10%3A30', $unverified_url);
+    }
 }

@@ -690,6 +690,9 @@ class Booking extends EA_Controller
 
             $existing_customer_id = $customer['id'] ?? null;
 
+            // Keep the values typed on the booking form. After find() the $customer array is the stored profile.
+            $submitted_customer = $customer;
+
             $this->customers_model->only($customer, $this->allowed_customer_fields);
 
             // The booking page is not authenticated, so the stored profile of an existing customer is only updated
@@ -849,14 +852,6 @@ class Booking extends EA_Controller
             $this->load->library('reminders');
             $this->reminders->schedule_for_appointment($appointment);
 
-            $this->load->library('booking_success_redirect');
-            $redirect_url = $this->booking_success_redirect->build(
-                $appointment,
-                $service,
-                $provider,
-                $customer,
-            );
-
             $confirmation_key = $appointment['hash'];
 
             // The hash opens the manage page, which shows the stored customer profile and issues a token that can
@@ -869,8 +864,31 @@ class Booking extends EA_Controller
                 $this->session->set_userdata('booking_confirmation', [
                     'key' => $confirmation_key,
                     'appointment_id' => $appointment['id'],
+                    'customer' => [
+                        'first_name' => (string) ($submitted_customer['first_name'] ?? ''),
+                        'last_name' => (string) ($submitted_customer['last_name'] ?? ''),
+                        'email' => (string) ($submitted_customer['email'] ?? ''),
+                        'phone_number' => (string) ($submitted_customer['phone_number'] ?? ''),
+                    ],
                 ]);
             }
+
+            // The public redirect must not carry the manage hash or the stored profile of an unverified customer.
+            $redirect_appointment = $appointment;
+            $redirect_customer = $customer;
+
+            if (!$is_customer_saved) {
+                $redirect_appointment['hash'] = $confirmation_key;
+                $redirect_customer = $submitted_customer;
+            }
+
+            $this->load->library('booking_success_redirect');
+            $redirect_url = $this->booking_success_redirect->build(
+                $redirect_appointment,
+                $service,
+                $provider,
+                $redirect_customer,
+            );
 
             $response = [
                 'appointment_id' => $appointment['id'],
