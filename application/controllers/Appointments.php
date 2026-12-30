@@ -54,6 +54,7 @@ class Appointments extends EA_Controller
         $this->load->model('roles_model');
 
         $this->load->library('accounts');
+        $this->load->library('permissions');
         $this->load->library('timezones');
         $this->load->library('webhooks_client');
     }
@@ -98,17 +99,17 @@ class Appointments extends EA_Controller
 
             $order_by = request('order_by', 'update_datetime DESC');
 
-            $limit = request('limit', 1000);
+            $limit = max(1, (int) request('limit', 1000));
 
-            $offset = (int) request('offset', '0');
+            $offset = max(0, (int) request('offset', '0'));
 
             $appointments = $this->appointments_model->search($keyword, $limit, $offset, $order_by);
 
             $user_id = session('user_id');
             $role_slug = session('role_slug');
 
-            // If the current user is a provider he must only see his own appointments.
-            if ($role_slug === DB_SLUG_PROVIDER) {
+            // Providers see only their own appointments unless peer booking is enabled.
+            if ($role_slug === DB_SLUG_PROVIDER && !providers_can_book_for_peers()) {
                 foreach ($appointments as $index => $appointment) {
                     if ((int) $appointment['id_users_provider'] !== (int) $user_id) {
                         unset($appointments[$index]);
@@ -175,15 +176,27 @@ class Appointments extends EA_Controller
             $user_id = (int) session('user_id');
             $role_slug = session('role_slug');
 
-            if ($role_slug === DB_SLUG_PROVIDER) {
+            if ($role_slug === DB_SLUG_PROVIDER && !providers_can_book_for_peers()) {
                 $appointment['id_users_provider'] = $user_id;
             }
 
             $appointment['id_users_created_by'] = $user_id;
 
+            authorize_appointment_write(null, $appointment['id_users_provider'] ?? null);
+
             $this->appointments_model->only($appointment, $this->allowed_appointment_fields);
 
+            // The store endpoint may only create new records.
+            unset($appointment['id']);
+
             $this->appointments_model->optional($appointment, $this->optional_appointment_fields);
+
+            if (
+                !empty($appointment['id_users_customer']) &&
+                !$this->permissions->has_customer_access($user_id, (int) $appointment['id_users_customer'])
+            ) {
+                abort(403, 'Forbidden');
+            }
 
             $appointment_id = $this->appointments_model->save($appointment);
 
@@ -224,7 +237,7 @@ class Appointments extends EA_Controller
                 throw new InvalidArgumentException('Invalid appointment ID provided.');
             }
 
-            $this->check_appointment_access((int) $appointment_id);
+            authorize_appointment_write($appointment_id, null);
 
             $appointment = $this->appointments_model->find($appointment_id);
 
@@ -258,11 +271,7 @@ class Appointments extends EA_Controller
             $user_id = (int) session('user_id');
             $role_slug = session('role_slug');
 
-            if (!empty($appointment['id'])) {
-                $this->check_appointment_access((int) $appointment['id']);
-            }
-
-            if ($role_slug === DB_SLUG_PROVIDER) {
+            if ($role_slug === DB_SLUG_PROVIDER && !providers_can_book_for_peers()) {
                 $appointment['id_users_provider'] = $user_id;
             }
 
@@ -270,9 +279,18 @@ class Appointments extends EA_Controller
                 ? $this->appointments_model->find((int) $appointment['id'])
                 : null;
 
+            authorize_appointment_write($appointment['id'] ?? null, $appointment['id_users_provider'] ?? null);
+
             $this->appointments_model->only($appointment, $this->allowed_appointment_fields);
 
             $this->appointments_model->optional($appointment, $this->optional_appointment_fields);
+
+            if (
+                !empty($appointment['id_users_customer']) &&
+                !$this->permissions->has_customer_access($user_id, (int) $appointment['id_users_customer'])
+            ) {
+                abort(403, 'Forbidden');
+            }
 
             $appointment_id = $this->appointments_model->save($appointment);
 
@@ -313,7 +331,7 @@ class Appointments extends EA_Controller
                 throw new InvalidArgumentException('Invalid appointment ID provided.');
             }
 
-            $this->check_appointment_access((int) $appointment_id);
+            authorize_appointment_write($appointment_id, null);
 
             $appointment = $this->appointments_model->find($appointment_id);
 
@@ -330,28 +348,6 @@ class Appointments extends EA_Controller
             ]);
         } catch (Throwable $e) {
             json_exception($e);
-        }
-    }
-
-    /**
-     * Check whether the current user has access to the appointment's provider.
-     */
-    private function check_appointment_access(int $appointment_id): void
-    {
-        $user_id = (int) session('user_id');
-        $role_slug = session('role_slug');
-        $appointment = $this->appointments_model->find($appointment_id);
-        $provider_id = (int) $appointment['id_users_provider'];
-
-        if (
-            $role_slug === DB_SLUG_SECRETARY &&
-            !$this->secretaries_model->is_provider_supported($user_id, $provider_id)
-        ) {
-            abort(403, 'Forbidden');
-        }
-
-        if ($role_slug === DB_SLUG_PROVIDER && $user_id !== $provider_id) {
-            abort(403, 'Forbidden');
         }
     }
 }

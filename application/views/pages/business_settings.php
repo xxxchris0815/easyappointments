@@ -94,9 +94,7 @@
                             </div>
                         <?php endif; ?>
 
-                        <h5 class="mb-3 fw-light"><?= lang(
-                            'allow_rescheduling_cancellation_before',
-                        ) ?></h5>
+                        <h5 class="mb-3 fw-light"><?= lang('allow_rescheduling_cancellation_before') ?></h5>
 
                         <div class="mb-5">
                             <label for="book-advance-timeout" class="form-label">
@@ -175,6 +173,20 @@
                             </div>
                             <div class="form-text text-muted">
                                 <small><?= lang('calendar_provider_select_editable_hint') ?></small>
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       id="calendar-providers-can-book-for-peers"
+                                       data-field="calendar_providers_can_book_for_peers">
+                                <label class="form-check-label" for="calendar-providers-can-book-for-peers">
+                                    <?= lang('calendar_providers_can_book_for_peers') ?>
+                                </label>
+                            </div>
+                            <div class="form-text text-muted">
+                                <small><?= lang('calendar_providers_can_book_for_peers_hint') ?></small>
                             </div>
                         </div>
 

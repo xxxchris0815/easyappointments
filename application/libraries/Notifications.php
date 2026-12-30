@@ -78,8 +78,8 @@ class Notifications
                 $provider = $this->CI->providers_model->find($assigned_provider_id);
             }
 
-            $customer_link = site_url('booking/reschedule/' . $appointment['hash']);
-            $provider_link = site_url('calendar/reschedule/' . $appointment['hash']);
+            $customer_link = trusted_site_url('booking/reschedule/' . $appointment['hash']);
+            $provider_link = trusted_site_url('calendar/reschedule/' . $appointment['hash']);
             $ics_stream = $this->CI->ics_file->get_stream($appointment, $service, $provider, $customer);
             $provider_label = trim(($provider['first_name'] ?? '') . ' ' . ($provider['last_name'] ?? ''));
 
@@ -523,7 +523,7 @@ class Notifications
             config(['language' => $customer['language'] ?? $current_language]);
             $this->CI->lang->load('translations');
 
-            $appointment_link = site_url('booking/reschedule/' . $appointment['hash']);
+            $appointment_link = trusted_site_url('booking/reschedule/' . $appointment['hash']);
             $subject = lang('appointment_reminder_subject');
             $message = lang('appointment_reminder_message');
 

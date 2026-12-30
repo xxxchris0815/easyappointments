@@ -111,6 +111,8 @@ class Google_calendar_settings extends EA_Controller
     public function save(): void
     {
         try {
+            method('post');
+
             if (cannot('edit', PRIV_SYSTEM_SETTINGS)) {
                 abort(403, 'Forbidden');
             }
@@ -124,6 +126,27 @@ class Google_calendar_settings extends EA_Controller
             foreach ($google_calendar_settings as $google_calendar_setting) {
                 $name = (string) ($google_calendar_setting['name'] ?? '');
                 $value = $google_calendar_setting['value'] ?? null;
+
+                if (
+                    !in_array(
+                        $name,
+                        [
+                            'google_sync_feature',
+                            'google_client_id',
+                            'google_client_secret',
+                            'google_meet_link_generation',
+                            'display_add_to_google_calendar',
+                            'google_calendar_anonymize',
+                            'google_sync_past_days',
+                            'google_sync_future_days',
+                            'calendar_sync_cron_enabled',
+                            'calendar_sync_cron_interval_minutes',
+                        ],
+                        true,
+                    )
+                ) {
+                    continue;
+                }
 
                 if ($name === 'google_sync_past_days') {
                     $sync_past_days = max(1, min(400, (int) $value));

@@ -24,7 +24,8 @@
 class Booking extends EA_Controller
 {
     public array $allowed_customer_fields = [
-        'id',
+        // Security: 'id' is intentionally excluded. Customer record identity must be resolved on the
+        // backend via exists()/find_record_id()
         'first_name',
         'last_name',
         'email',
@@ -287,12 +288,16 @@ class Booking extends EA_Controller
 
                 return;
             }
+            // Only expose the required provider and appointment data.
+            $this->providers_model->only($provider, $this->allowed_provider_fields);
+            $this->appointments_model->only($appointment, [...$this->allowed_appointment_fields, 'hash']);
+
             $customer = $this->customers_model->find($appointment['id_users_customer']);
             $this->customers_model->only($customer, $this->allowed_customer_fields);
             $customer_token = md5(uniqid(mt_rand(), true));
 
             // Cache the token for 10 minutes.
-            $this->cache->save('customer-token-' . $customer_token, $customer['id'], 600);
+            $this->cache->save('customer-token-' . $customer_token, $appointment['id_users_customer'], 600);
         } else {
             $manage_mode = false;
             $customer_token = false;
@@ -312,7 +317,7 @@ class Booking extends EA_Controller
             'display_any_provider' => setting('display_any_provider'),
             'future_booking_limit' => setting('future_booking_limit'),
             'appointment_data' => $appointment,
-            'provider_data' => $provider ? filter_sensitive_user_data($provider) : null,
+            'provider_data' => $provider,
             'customer_data' => $customer,
             'customer_token' => $customer_token,
             'default_language' => setting('default_language'),
@@ -390,7 +395,7 @@ class Booking extends EA_Controller
             'grouped_timezones' => $grouped_timezones,
             'manage_mode' => $manage_mode,
             'appointment_data' => $appointment,
-            'provider_data' => $provider ? filter_sensitive_user_data($provider) : null,
+            'provider_data' => $provider,
             'customer_data' => $customer,
             'hide_booking_header' => filter_var(setting('hide_booking_header'), FILTER_VALIDATE_BOOLEAN),
         ]);
@@ -430,6 +435,26 @@ class Booking extends EA_Controller
             $customer = $post_data['customer'] ?? [];
             $manage_mode = filter_var($post_data['manage_mode'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
+            $managed_customer_id = null;
+
+            // Security: Verify hash when updating an existing appointment
+            if ($manage_mode && !empty($appointment['id'])) {
+                $appointment_hash = $post_data['appointment_hash'] ?? '';
+
+                if (empty($appointment_hash)) {
+                    throw new RuntimeException('Appointment hash is required for updates.');
+                }
+
+                // Verify the hash matches the appointment being updated
+                $existing_appointment = $this->find_managed_appointment($appointment['id'], $appointment_hash);
+
+                if (!$existing_appointment) {
+                    throw new RuntimeException('Invalid appointment hash or appointment not found.');
+                }
+
+                $managed_customer_id = (int) $existing_appointment['id_users_customer'];
+            }
+
             // Validate required appointment fields
             if (empty($appointment) || !is_array($appointment)) {
                 throw new InvalidArgumentException('Invalid appointment data.');
@@ -450,6 +475,11 @@ class Booking extends EA_Controller
 
             // Sanitize appointment fields - only allow expected fields
             $appointment = array_intersect_key($appointment, array_flip($this->allowed_appointment_fields));
+
+            // Security: Remove appointment ID if not in manage mode to prevent IDOR attacks
+            if (!$manage_mode && isset($appointment['id'])) {
+                unset($appointment['id']);
+            }
 
             // Booking blacklist (email / phone ± country code / Mautic id): ignore + notify admins.
             $mautic_id = trim((string) ($post_data['l_id'] ?? request('l_id', '')));
@@ -578,7 +608,14 @@ class Booking extends EA_Controller
                     // Validate traditional CAPTCHA
                     $captcha_phrase = session('captcha_phrase');
 
-                    if (strtoupper($captcha_phrase) !== strtoupper($captcha)) {
+                    // A phrase is valid for a single attempt, so that one solved image cannot be replayed
+                    $this->session->unset_userdata('captcha_phrase');
+
+                    if (
+                        empty($captcha_phrase) ||
+                        empty($captcha) ||
+                        strtoupper($captcha_phrase) !== strtoupper($captcha)
+                    ) {
                         json_response([
                             'captcha_verification' => false,
                         ]);
@@ -586,6 +623,9 @@ class Booking extends EA_Controller
                     }
                 }
             }
+
+            // Computed before the customer overlap check below, which must not rely on a client supplied value.
+            $appointment['end_datetime'] = $this->appointments_model->calculate_end_datetime($appointment);
 
             if ($this->customers_model->exists($customer)) {
                 $customer['id'] = $this->customers_model->find_record_id($customer);
@@ -648,9 +688,19 @@ class Booking extends EA_Controller
                 $customer['timezone'] = setting('default_timezone') ?: 'UTC';
             }
 
+            $existing_customer_id = $customer['id'] ?? null;
+
+            // Keep the values typed on the booking form. After find() the $customer array is the stored profile.
+            $submitted_customer = $customer;
+
             $this->customers_model->only($customer, $this->allowed_customer_fields);
 
-            $customer_id = $this->customers_model->save($customer);
+            // The booking page is not authenticated, so the stored profile of an existing customer is only updated
+            // from the manage link of one of their own appointments, otherwise anyone who knows the e-mail address
+            // could rewrite it.
+            $is_customer_saved = !$existing_customer_id || (int) $existing_customer_id === (int) $managed_customer_id;
+
+            $customer_id = $is_customer_saved ? $this->customers_model->save($customer) : (int) $existing_customer_id;
             $customer = $this->customers_model->find($customer_id);
 
             $appointment['id_users_customer'] = $customer_id;
@@ -802,17 +852,47 @@ class Booking extends EA_Controller
             $this->load->library('reminders');
             $this->reminders->schedule_for_appointment($appointment);
 
+            $confirmation_key = $appointment['hash'];
+
+            // The hash opens the manage page, which shows the stored customer profile and issues a token that can
+            // delete it. A requester who only typed the e-mail of an existing customer has not proven they own that
+            // profile, so they get a one-time key for the confirmation page instead; the hash is e-mailed to the
+            // customer as usual.
+            if (!$is_customer_saved) {
+                $confirmation_key = bin2hex(random_bytes(16));
+
+                $this->session->set_userdata('booking_confirmation', [
+                    'key' => $confirmation_key,
+                    'appointment_id' => $appointment['id'],
+                    'customer' => [
+                        'first_name' => (string) ($submitted_customer['first_name'] ?? ''),
+                        'last_name' => (string) ($submitted_customer['last_name'] ?? ''),
+                        'email' => (string) ($submitted_customer['email'] ?? ''),
+                        'phone_number' => (string) ($submitted_customer['phone_number'] ?? ''),
+                    ],
+                ]);
+            }
+
+            // The public redirect must not carry the manage hash or the stored profile of an unverified customer.
+            $redirect_appointment = $appointment;
+            $redirect_customer = $customer;
+
+            if (!$is_customer_saved) {
+                $redirect_appointment['hash'] = $confirmation_key;
+                $redirect_customer = $submitted_customer;
+            }
+
             $this->load->library('booking_success_redirect');
             $redirect_url = $this->booking_success_redirect->build(
-                $appointment,
+                $redirect_appointment,
                 $service,
                 $provider,
-                $customer,
+                $redirect_customer,
             );
 
             $response = [
                 'appointment_id' => $appointment['id'],
-                'appointment_hash' => $appointment['hash'],
+                'appointment_hash' => $confirmation_key,
             ];
 
             if ($redirect_url) {
@@ -823,6 +903,36 @@ class Booking extends EA_Controller
         } catch (Throwable $e) {
             json_exception($e);
         }
+    }
+
+    /**
+     * Find an appointment by ID, only if the provided hash matches it.
+     *
+     * The hash must be a string: a JSON number would be compared numerically by MySQL and match any hash that starts
+     * with the same digits.
+     *
+     * @param mixed $appointment_id
+     * @param mixed $appointment_hash
+     *
+     * @return array|null
+     */
+    protected function find_managed_appointment(mixed $appointment_id, mixed $appointment_hash): ?array
+    {
+        if (
+            !is_numeric($appointment_id) ||
+            !is_string($appointment_hash) ||
+            !preg_match('/^[a-zA-Z0-9]+$/', $appointment_hash)
+        ) {
+            return null;
+        }
+
+        $appointments = $this->appointments_model->get(['id' => (int) $appointment_id]);
+
+        if (empty($appointments) || !hash_equals((string) $appointments[0]['hash'], $appointment_hash)) {
+            return null;
+        }
+
+        return $appointments[0];
     }
 
     /**

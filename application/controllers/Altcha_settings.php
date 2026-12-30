@@ -86,6 +86,8 @@ class Altcha_settings extends EA_Controller
     public function save(): void
     {
         try {
+            method('post');
+
             if (cannot('edit', PRIV_SYSTEM_SETTINGS)) {
                 abort(403, 'Forbidden');
             }
@@ -95,6 +97,16 @@ class Altcha_settings extends EA_Controller
             $altcha_settings = request('altcha_settings', []);
 
             foreach ($altcha_settings as $altcha_setting) {
+                if (
+                    !in_array(
+                        $altcha_setting['name'] ?? null,
+                        ['altcha_enabled', 'altcha_hmac_key', 'altcha_max_number', 'altcha_expires'],
+                        true,
+                    )
+                ) {
+                    continue;
+                }
+
                 setting([
                     $altcha_setting['name'] => $altcha_setting['value'],
                 ]);

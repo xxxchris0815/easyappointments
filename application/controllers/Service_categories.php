@@ -102,9 +102,9 @@ class Service_categories extends EA_Controller
 
             $order_by = request('order_by', 'update_datetime DESC');
 
-            $limit = request('limit', 1000);
+            $limit = max(1, (int) request('limit', 1000));
 
-            $offset = (int) request('offset', '0');
+            $offset = max(0, (int) request('offset', '0'));
 
             $service_categories = $this->service_categories_model->search($keyword, $limit, $offset, $order_by);
 
@@ -131,6 +131,9 @@ class Service_categories extends EA_Controller
             $service_category = request('service_category');
 
             $this->service_categories_model->only($service_category, $this->allowed_service_category_fields);
+
+            // The store endpoint may only create new records.
+            unset($service_category['id']);
 
             $this->service_categories_model->optional($service_category, $this->optional_service_category_fields);
 

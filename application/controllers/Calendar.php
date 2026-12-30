@@ -150,9 +150,21 @@ class Calendar extends EA_Controller
             $occurrences = $this->appointments_model->get(['hash' => $appointment_hash]);
 
             if ($appointment_hash !== '' && !empty($occurrences)) {
-                $edit_appointment = $occurrences[0];
+                $candidate = $occurrences[0];
+                $provider_id = (int) $candidate['id_users_provider'];
 
-                $this->appointments_model->load($edit_appointment, ['customer']);
+                // Only expose the appointment if the logged-in user is allowed to see this provider.
+                $owns_appointment =
+                    ($role_slug === DB_SLUG_PROVIDER &&
+                        ($provider_id === (int) $user_id || providers_can_book_for_peers())) ||
+                    ($role_slug === DB_SLUG_SECRETARY &&
+                        $this->secretaries_model->is_provider_supported((int) $user_id, $provider_id)) ||
+                    ($role_slug !== DB_SLUG_PROVIDER && $role_slug !== DB_SLUG_SECRETARY);
+
+                if ($owns_appointment) {
+                    $edit_appointment = $candidate;
+                    $this->appointments_model->load($edit_appointment, ['customer']);
+                }
             }
         }
 
@@ -160,8 +172,10 @@ class Calendar extends EA_Controller
 
         $available_providers = $this->providers_model->get_available_providers();
         $all_available_providers = $available_providers;
+        $providers_can_book_for_peers = providers_can_book_for_peers();
 
-        if ($role_slug === DB_SLUG_PROVIDER) {
+        // Self-only unless Business → providers may schedule for other providers.
+        if ($role_slug === DB_SLUG_PROVIDER && !$providers_can_book_for_peers) {
             $available_providers = array_values(
                 array_filter($available_providers, function ($available_provider) use ($user_id) {
                     return (int) $available_provider['id'] === (int) $user_id;
@@ -229,10 +243,12 @@ class Calendar extends EA_Controller
 
         $appointment_status_options = setting('appointment_status_options');
 
-        $customers = $this->customers_model->get(null, 50, null, 'update_datetime DESC');
+        $customers = can('view', PRIV_CUSTOMERS)
+            ? $this->customers_model->get(null, 50, null, 'update_datetime DESC')
+            : [];
 
-        if (setting('limit_customer_access') && $role_slug === DB_SLUG_PROVIDER) {
-            // Only include the customers that the provider is supposed to see (they had past booking together)
+        if (setting('limit_customer_access') && $role_slug !== DB_SLUG_ADMIN) {
+            // Only include the customers that the provider (or the secretary's providers) had past bookings with
             $CI = $this;
 
             $customers = array_values(
@@ -280,6 +296,7 @@ class Calendar extends EA_Controller
                 setting('calendar_provider_select_editable', '1'),
                 FILTER_VALIDATE_BOOLEAN,
             ) ? 1 : 0,
+            'calendar_providers_can_book_for_peers' => $providers_can_book_for_peers ? 1 : 0,
             'provider_service_calendar_free_busy' => $provider_service_calendar_free_busy ? 1 : 0,
             'service_free_busy_providers' => $service_free_busy_providers,
         ]);
@@ -335,6 +352,13 @@ class Calendar extends EA_Controller
 
             $force_save = filter_var(request('force_save', false), FILTER_VALIDATE_BOOLEAN);
 
+            // IDOR: verify both sides of the provider boundary. Peer booking is allowed only when the setting is on.
+            authorize_appointment_write(
+                $appointment_data['id'] ?? null,
+                $appointment_data['id_users_provider'] ?? null,
+            );
+
+            // Peer-aware provider permission (any-provider / free-busy capacity mode).
             $this->check_event_permissions(
                 (int) $appointment_data['id_users_provider'],
                 isset($appointment_data['id_services']) ? (int) $appointment_data['id_services'] : null,
@@ -353,8 +377,8 @@ class Calendar extends EA_Controller
                 $customer = $customer_data;
 
                 $required_permissions = !empty($customer['id'])
-                    ? can('add', PRIV_CUSTOMERS)
-                    : can('edit', PRIV_CUSTOMERS);
+                    ? can('edit', PRIV_CUSTOMERS)
+                    : can('add', PRIV_CUSTOMERS);
 
                 if (!$required_permissions) {
                     throw new RuntimeException('You do not have the required permissions for this task.');
@@ -369,6 +393,15 @@ class Calendar extends EA_Controller
                     $customer['id'] = $this->customers_model->find_record_id($customer);
                 }
 
+                if (
+                    !empty($customer['id']) &&
+                    !$this->permissions->has_customer_access((int) session('user_id'), (int) $customer['id'])
+                ) {
+                    abort(403, 'Forbidden');
+                }
+
+                $is_new_customer = empty($customer['id']);
+
                 $customer['id'] = $this->customers_model->save($customer);
             }
 
@@ -379,8 +412,8 @@ class Calendar extends EA_Controller
                 $appointment = $appointment_data;
 
                 $required_permissions = !empty($appointment['id'])
-                    ? can('add', PRIV_APPOINTMENTS)
-                    : can('edit', PRIV_APPOINTMENTS);
+                    ? can('edit', PRIV_APPOINTMENTS)
+                    : can('add', PRIV_APPOINTMENTS);
 
                 if (!$required_permissions) {
                     throw new RuntimeException('You do not have the required permissions for this task.');
@@ -390,6 +423,21 @@ class Calendar extends EA_Controller
 
                 if (!isset($appointment['id_users_customer'])) {
                     $appointment['id_users_customer'] = $customer['id'] ?? $customer_data['id'];
+                }
+
+                // A customer that was just created has no appointments yet, any other one must be accessible.
+                $is_created_customer =
+                    !empty($is_new_customer) && (int) $appointment['id_users_customer'] === (int) $customer['id'];
+
+                if (
+                    !$is_created_customer &&
+                    !empty($appointment['id_users_customer']) &&
+                    !$this->permissions->has_customer_access(
+                        (int) session('user_id'),
+                        (int) $appointment['id_users_customer'],
+                    )
+                ) {
+                    abort(403, 'Forbidden');
                 }
 
                 // Check if the provider has a conflicting appointment at the selected time
@@ -643,6 +691,26 @@ class Calendar extends EA_Controller
         }
     }
 
+    /**
+     * Get the customer record of an appointment, limited to what the current user may view.
+     *
+     * Users without the customers view permission only get the name needed to render the calendar.
+     *
+     * @param int $customer_id Customer ID.
+     *
+     * @return array
+     */
+    private function get_appointment_customer(int $customer_id): array
+    {
+        $customer = $this->customers_model->find($customer_id);
+
+        $fields = can('view', PRIV_CUSTOMERS) ? $this->allowed_customer_fields : ['id', 'first_name', 'last_name'];
+
+        $this->customers_model->only($customer, $fields);
+
+        return $customer;
+    }
+
     private function check_event_permissions(int $provider_id, ?int $service_id = null): void
     {
         $user_id = (int) session('user_id');
@@ -663,24 +731,41 @@ class Calendar extends EA_Controller
     }
 
     /**
-     * Allow providers to assign a peer when service free/busy capacity mode is on
-     * and both offer the appointment service (or share any service if none given).
+     * Whether a provider may schedule onto another provider's calendar.
+     *
+     * 1) Business → "providers may schedule for other providers": any peer;
+     *    if a service is given, the peer must offer it (booker need not).
+     * 2) Legacy free/busy capacity mode: both must offer the service (or share one).
      */
     private function can_provider_book_for_peer(int $booker_id, int $provider_id, ?int $service_id = null): bool
     {
+        $peer = $this->providers_model->find($provider_id);
+
+        if (!$peer) {
+            return false;
+        }
+
+        $peer_services = array_map('intval', $peer['services'] ?? []);
+
+        if (providers_can_book_for_peers()) {
+            if ($service_id) {
+                return in_array($service_id, $peer_services, true);
+            }
+
+            return true;
+        }
+
         if (!filter_var(setting('provider_service_calendar_free_busy', '0'), FILTER_VALIDATE_BOOLEAN)) {
             return false;
         }
 
         $booker = $this->providers_model->find($booker_id);
-        $peer = $this->providers_model->find($provider_id);
 
-        if (!$booker || !$peer) {
+        if (!$booker) {
             return false;
         }
 
         $booker_services = array_map('intval', $booker['services'] ?? []);
-        $peer_services = array_map('intval', $peer['services'] ?? []);
 
         if ($service_id) {
             return in_array($service_id, $booker_services, true) && in_array($service_id, $peer_services, true);
@@ -908,9 +993,38 @@ class Calendar extends EA_Controller
 
             $provider_id = (int) $unavailability['id_users_provider'];
 
+            // IDOR on existing unavailability; peer-aware check for the target provider.
+            if (!empty($unavailability['id'])) {
+                authorize_event_write($unavailability['id'], null);
+            }
+
             $this->check_event_permissions($provider_id);
 
+            $this->unavailabilities_model->only($unavailability, $this->allowed_unavailability_fields);
+
             $provider = $this->providers_model->find($provider_id);
+
+            // Blocking out time that already contains a customer appointment needs a confirmation.
+            $force_save = filter_var(request('force_save'), FILTER_VALIDATE_BOOLEAN);
+
+            $has_conflict = $this->appointments_model->has_provider_conflict(
+                $provider_id,
+                $unavailability['start_datetime'],
+                $unavailability['end_datetime'],
+                !empty($unavailability['id']) ? (int) $unavailability['id'] : null,
+                0,
+                true,
+            );
+
+            if ($has_conflict && !$force_save) {
+                json_response([
+                    'success' => false,
+                    'conflict' => true,
+                    'message' => lang('provider_has_conflicting_appointment'),
+                ]);
+
+                return;
+            }
 
             $unavailability_id = $this->unavailabilities_model->save($unavailability);
 
@@ -1061,9 +1175,11 @@ class Calendar extends EA_Controller
             ];
 
             foreach ($response['appointments'] as &$appointment) {
-                $appointment['provider'] = $this->providers_model->find($appointment['id_users_provider']);
+                $appointment['provider'] = filter_sensitive_user_data(
+                    $this->providers_model->find($appointment['id_users_provider']),
+                );
                 $appointment['service'] = $this->services_model->find($appointment['id_services']);
-                $appointment['customer'] = $this->customers_model->find($appointment['id_users_customer']);
+                $appointment['customer'] = $this->get_appointment_customer((int) $appointment['id_users_customer']);
             }
 
             unset($appointment);
@@ -1072,8 +1188,8 @@ class Calendar extends EA_Controller
 
             $role_slug = session('role_slug');
 
-            // If the current user is a provider he must only see his own appointments.
-            if ($role_slug === DB_SLUG_PROVIDER) {
+            // Providers see only their own calendar unless peer booking is enabled.
+            if ($role_slug === DB_SLUG_PROVIDER && !providers_can_book_for_peers()) {
                 foreach ($response['appointments'] as $index => $appointment) {
                     if ((int) $appointment['id_users_provider'] !== (int) $user_id) {
                         unset($response['appointments'][$index]);
@@ -1119,7 +1235,9 @@ class Calendar extends EA_Controller
             }
 
             foreach ($response['unavailabilities'] as &$unavailability) {
-                $unavailability['provider'] = $this->providers_model->find($unavailability['id_users_provider']);
+                $unavailability['provider'] = filter_sensitive_user_data(
+                    $this->providers_model->find($unavailability['id_users_provider']),
+                );
             }
 
             unset($unavailability);
@@ -1244,9 +1362,11 @@ class Calendar extends EA_Controller
             $response['appointments'] = $this->db->get()->result_array();
 
             foreach ($response['appointments'] as &$appointment) {
-                $appointment['provider'] = $this->providers_model->find($appointment['id_users_provider']);
+                $appointment['provider'] = filter_sensitive_user_data(
+                    $this->providers_model->find($appointment['id_users_provider']),
+                );
                 $appointment['service'] = $this->services_model->find($appointment['id_services']);
-                $appointment['customer'] = $this->customers_model->find($appointment['id_users_customer']);
+                $appointment['customer'] = $this->get_appointment_customer((int) $appointment['id_users_customer']);
             }
 
             unset($appointment);
@@ -1292,15 +1412,17 @@ class Calendar extends EA_Controller
 
             $role_slug = session('role_slug');
 
-            // If the current user is a provider he must only see his own appointments,
-            // unless Business → provider service free/busy is on and the service filter is active.
+            // Providers see only their own appointments unless peer booking or
+            // service free/busy capacity mode expands the view.
             if ($role_slug === DB_SLUG_PROVIDER) {
                 $provider_service_calendar_free_busy = filter_var(
                     setting('provider_service_calendar_free_busy', '0'),
                     FILTER_VALIDATE_BOOLEAN,
                 );
 
-                if ($filter_type === FILTER_TYPE_SERVICE && $provider_service_calendar_free_busy) {
+                if (providers_can_book_for_peers()) {
+                    // Full peer calendars for scheduling (no anonymization).
+                } elseif ($filter_type === FILTER_TYPE_SERVICE && $provider_service_calendar_free_busy) {
                     // Keep other providers' busy periods (anonymized) for the service free/busy overlay.
                     foreach ($response['appointments'] as &$appointment) {
                         if ((int) $appointment['id_users_provider'] !== (int) $user_id) {
@@ -1369,7 +1491,9 @@ class Calendar extends EA_Controller
             }
 
             foreach ($response['unavailabilities'] as &$unavailability) {
-                $unavailability['provider'] = $this->providers_model->find($unavailability['id_users_provider']);
+                $unavailability['provider'] = filter_sensitive_user_data(
+                    $this->providers_model->find($unavailability['id_users_provider']),
+                );
             }
 
             unset($unavailability);
