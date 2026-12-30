@@ -5,7 +5,11 @@
  */
 
 if (!defined('BASEPATH')) {
-    define('BASEPATH', true);
+    define('BASEPATH', dirname(__DIR__) . '/system/');
+}
+
+if (!defined('APPPATH')) {
+    define('APPPATH', dirname(__DIR__) . '/application/');
 }
 
 if (!defined('MAX_CUSTOM_FIELDS')) {

@@ -1,15 +1,32 @@
 name: CI
 
-on: [ push ]
+on: [push]
 
 jobs:
+  php-lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Git clone
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: gd
+
+      - name: Lint PHP files
+        run: |
+          find application tests index.php -name '*.php' -print0 | xargs -0 -n1 php -l
+
   build-test:
     runs-on: ubuntu-latest
 
     strategy:
       fail-fast: false
       matrix:
-        php-version: [ '8.2', '8.3', '8.4' ]
+        php-version: ['8.2', '8.3', '8.4']
 
     steps:
       - name: Git clone
@@ -22,7 +39,7 @@ jobs:
           extensions: gd
 
       - name: Install Composer dependencies
-        run: composer update --prefer-dist --no-interaction --no-progress
+        run: composer install --prefer-dist --no-interaction --no-progress
 
       - name: Create config file
         run: cp config-sample.php config.php
@@ -32,6 +49,9 @@ jobs:
 
       - name: Run PHPUnit
         run: vendor/bin/phpunit --configuration phpunit.xml
+
+      - name: Run isolated PHPUnit
+        run: vendor/bin/phpunit --configuration phpunit.isolated.xml
 
   frontend-build:
     runs-on: ubuntu-latest

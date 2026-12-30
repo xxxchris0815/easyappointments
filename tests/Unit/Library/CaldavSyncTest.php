@@ -97,6 +97,13 @@ class CaldavSyncTest extends TestCase
         $this->assert_safe_caldav_url('http://169.254.169.254/latest/meta-data/');
     }
 
+    public function testLocalBaikalHostIsAcceptedWithoutAllowlist()
+    {
+        $this->assert_safe_caldav_url('http://baikal/dav.php/calendars/testuser/default/');
+
+        $this->assertTrue(true); // No exception thrown.
+    }
+
     public function testAllowedHostIsAccepted()
     {
         $GLOBALS['ea_test_settings']['caldav_allowed_hosts'] = "baikal\ncaldav.internal";

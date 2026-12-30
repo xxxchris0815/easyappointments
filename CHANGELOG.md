@@ -3,6 +3,14 @@
 This file contains the code changes that were introduced into each release (starting from v1.1.0) so that is easy for
 developers to maintain and readjust their custom modifications on the main project codebase.
 
+## [Unreleased]
+
+### Fixed
+
+- Combined the live fork with Easy!Appointments 1.6.1 and selected develop security patches, while keeping peer booking, Zoom, Mautic, blacklist and the customized Google sync
+- Public booking, calendar credential filtering, CAPTCHA handling and meeting-link validation now follow the 1.6.1 fixes in the customized fork files
+- Providers can still schedule for colleagues when the peer-booking setting is on, without widening unavailability or sync permissions
+
 ## [1.6.1] - 2026-10-12
 
 ### Added

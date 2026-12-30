@@ -71,6 +71,8 @@ class Caldav_settings extends EA_Controller
     public function save(): void
     {
         try {
+            method('post');
+
             if (cannot('edit', PRIV_SYSTEM_SETTINGS)) {
                 abort(403, 'Forbidden');
             }
@@ -80,6 +82,10 @@ class Caldav_settings extends EA_Controller
             $caldav_settings = request('caldav_settings', []);
 
             foreach ($caldav_settings as $caldav_setting) {
+                if (!in_array($caldav_setting['name'] ?? null, ['caldav_allowed_hosts'], true)) {
+                    continue;
+                }
+
                 setting([
                     $caldav_setting['name'] => $caldav_setting['value'],
                 ]);

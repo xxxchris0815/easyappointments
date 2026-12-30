@@ -23,6 +23,8 @@ class PermissionHelperTest extends TestCase
 
         // Secretary 7 is only assigned to provider 11.
         $GLOBALS['ea_test_secretary_providers'] = [7 => [11]];
+
+        $GLOBALS['ea_test_settings'] = [];
     }
 
     private function login(int $user_id, string $role_slug): void
@@ -120,5 +122,34 @@ class PermissionHelperTest extends TestCase
         authorize_event_write(481, 45);
 
         $this->expectNotToPerformAssertions();
+    }
+
+    public function testProviderCannotWritePeerAppointmentWhenSettingIsOff(): void
+    {
+        $this->login(11, DB_SLUG_PROVIDER);
+
+        $this->expectException(RuntimeException::class);
+
+        authorize_appointment_write(481, 45);
+    }
+
+    public function testProviderCanWritePeerAppointmentWhenSettingIsOn(): void
+    {
+        $this->login(11, DB_SLUG_PROVIDER);
+        $GLOBALS['ea_test_settings']['calendar_providers_can_book_for_peers'] = '1';
+
+        authorize_appointment_write(481, 45);
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    public function testPeerSettingDoesNotWidenUnavailabilityWrites(): void
+    {
+        $this->login(11, DB_SLUG_PROVIDER);
+        $GLOBALS['ea_test_settings']['calendar_providers_can_book_for_peers'] = '1';
+
+        $this->expectException(RuntimeException::class);
+
+        authorize_event_write(481, 45);
     }
 }

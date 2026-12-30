@@ -51,6 +51,8 @@ final class ProviderPeerBookingSmokeTest extends TestCase
         $this->assertStringContainsString("'calendar_providers_can_book_for_peers'", $calendar);
         $this->assertStringContainsString('can_provider_book_for_peer', $calendar);
         $this->assertStringContainsString('providers_can_book_for_peers()', $appointments);
+        $this->assertStringContainsString('authorize_appointment_write', $appointments);
+        $this->assertStringContainsString('authorize_appointment_write', $calendar);
         $this->assertStringContainsString('providersCanBookForPeers', $modalJs);
         $this->assertStringContainsString('calendar_providers_can_book_for_peers', $modalJs);
         $this->assertStringContainsString('calendar_providers_can_book_for_peers', $providerSlot);
