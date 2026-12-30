@@ -106,6 +106,6 @@ Unique manuals with notes are kept. Use **Diagnose** first if you need a JSON du
 - [Google Calendar API Docs](https://developers.google.com/google-apps/calendar)
 - [E!A Support Group](https://groups.google.com/forum/#!forum/easy-appointments)
 
-*This document applies to Easy!Appointments v1.6.0 (custom fork).*
+*This document applies to Easy!Appointments v1.6.1 (custom fork).*
 
 [Back](readme.md)

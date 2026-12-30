@@ -948,6 +948,7 @@ class Appointments_model extends EA_Model
      * @param string $end_datetime End date time of the appointment.
      * @param int|null $exclude_appointment_id Exclude an appointment from the conflict check (useful for updates).
      * @param int $new_buffer_after Buffer minutes of the appointment being saved.
+     * @param bool $appointments_only Ignore unavailability periods, only report conflicting appointments.
      *
      * @return bool Returns true if there is a conflict, false otherwise.
      */
@@ -957,7 +958,12 @@ class Appointments_model extends EA_Model
         string $end_datetime,
         ?int $exclude_appointment_id = null,
         int $new_buffer_after = 0,
+        bool $appointments_only = false,
     ): bool {
+        if (!validate_datetime($start_datetime) || !validate_datetime($end_datetime)) {
+            throw new InvalidArgumentException('The provided start or end date time is invalid.');
+        }
+
         $new_buffer_after = max(0, $new_buffer_after);
         $use_buffer = $this->db->field_exists('buffer_after', 'services');
 
@@ -992,6 +998,10 @@ class Appointments_model extends EA_Model
 
         if ($exclude_appointment_id) {
             $query->where('appointments.id !=', $exclude_appointment_id);
+        }
+
+        if ($appointments_only) {
+            $query->where('appointments.is_unavailability', false);
         }
 
         $this->exclude_cancelled_appointments('appointments');

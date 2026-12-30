@@ -451,6 +451,11 @@ class Booking extends EA_Controller
             // Sanitize appointment fields - only allow expected fields
             $appointment = array_intersect_key($appointment, array_flip($this->allowed_appointment_fields));
 
+            // Security: Remove appointment ID if not in manage mode to prevent IDOR attacks
+            if (!$manage_mode && isset($appointment['id'])) {
+                unset($appointment['id']);
+            }
+
             // Booking blacklist (email / phone ± country code / Mautic id): ignore + notify admins.
             $mautic_id = trim((string) ($post_data['l_id'] ?? request('l_id', '')));
             if ($mautic_id !== '' && !preg_match('/^\d+$/', $mautic_id)) {
